@@ -33,4 +33,4 @@ jobs:
           git config user.name "gold-bot"
           git config user.email "gold-bot@users.noreply.github.com"
           git add predictions.csv || true
-          git diff --cached --quiet || (git commit -m "update predictions log" && git push)
+          git diff --cached --quiet || (git commit -m "update predictions log" && git pull --rebase && git push)
