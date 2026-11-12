@@ -31,7 +31,7 @@ TG_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 TG_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 # Thử lần lượt các model; model nào chạy được trước thì dùng. Đặt GEMINI_MODEL trong .env để ưu tiên model khác.
-MODELS = [m for m in [os.getenv("GEMINI_MODEL"), "gemini-3.5-flash", "gemini-2.5-flash"] if m]
+MODELS = [m for m in [os.getenv("GEMINI_MODEL"), "gemini-3.8-flash", "gemini-3.5-flash"] if m]
 LOG_FILE = Path(os.getenv("LOG_FILE", "predictions.csv"))
 
 NEWS_MAX_AGE_H = 48
