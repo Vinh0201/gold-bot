@@ -92,8 +92,8 @@ def market_snapshot() -> dict:
             c = fetch_history(sym, "1mo")["Close"]
             out[name] = {
                 "last": round(float(c.iloc[-1]), 2),
-                "d1_pct": round(pct(c.iloc[-1], c.iloc[-2]), 2),
-                "d5_pct": round(pct(c.iloc[-1], c.iloc[-6]), 2),
+                "d1_pct": round(float(pct(c.iloc[-1], c.iloc[-2])), 2),
+                "d5_pct": round(float(pct(c.iloc[-1], c.iloc[-6])), 2),
             }
         except Exception as e:  # một mã lỗi không làm hỏng cả bản tin
             out[name] = {"error": str(e)[:100]}
