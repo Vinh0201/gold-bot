@@ -1,0 +1,36 @@
+name: Gold daily briefing
+
+on:
+  schedule:
+    - cron: "0 0 * * 1-5"   # 00:00 UTC = 07:00 giờ Việt Nam, thứ 2 đến thứ 6
+  workflow_dispatch:         # cho phép bấm chạy thử bằng tay
+
+permissions:
+  contents: write            # để lưu predictions.csv vào repo
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Chạy bot
+        run: python gold_bot.py
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+      - name: Lưu log dự báo
+        run: |
+          git config user.name "gold-bot"
+          git config user.email "gold-bot@users.noreply.github.com"
+          git add predictions.csv || true
+          git diff --cached --quiet || (git commit -m "update predictions log" && git push)

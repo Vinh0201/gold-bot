@@ -1,0 +1,6 @@
+google-genai
+yfinance
+feedparser
+pandas
+requests
+python-dotenv
