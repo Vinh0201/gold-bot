@@ -14,6 +14,7 @@ import datetime as dt
 import json
 import os
 import re
+import time
 from pathlib import Path
 from urllib.parse import quote_plus
 
@@ -30,8 +31,17 @@ load_dotenv()
 TG_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 TG_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
-# Thử lần lượt các model; model nào chạy được trước thì dùng. Đặt GEMINI_MODEL trong .env để ưu tiên model khác.
-MODELS = [m for m in [os.getenv("GEMINI_MODEL"), "gemini-3.8-flash", "gemini-3.5-flash"] if m]
+# Thử lần lượt các model; model nào chạy được trước thì dùng.
+MODELS = [
+    m
+    for m in [
+        os.getenv("GEMINI_MODEL"),
+        "gemini-3.8-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+    ]
+    if m
+]
 LOG_FILE = Path(os.getenv("LOG_FILE", "predictions.csv"))
 
 NEWS_MAX_AGE_H = 48
@@ -58,6 +68,7 @@ SYSTEM_PROMPT = """Bạn là analyst thị trường vàng (XAU/USD) viết bả
 
 Quy tắc:
 - Chỉ dùng dữ liệu được cung cấp. Không bịa số liệu, lịch sự kiện hay trích dẫn. Thiếu dữ liệu thì nói rõ.
+- Mọi số liệu về giá và % biến động chỉ lấy từ "markets" và "gold_technicals", không trích dẫn các mốc giá xuất hiện trong "headlines".
 - Phân tích ngắn hạn (1-5 phiên tới). Giá GC=F là hợp đồng tương lai, lệch nhẹ so với giá giao ngay.
 - Phân biệt rõ dữ kiện (có trong dữ liệu) và nhận định của bạn.
 
@@ -95,7 +106,7 @@ def market_snapshot() -> dict:
                 "d1_pct": round(float(pct(c.iloc[-1], c.iloc[-2])), 2),
                 "d5_pct": round(float(pct(c.iloc[-1], c.iloc[-6])), 2),
             }
-        except Exception as e:  # một mã lỗi không làm hỏng cả bản tin
+        except Exception as e:
             out[name] = {"error": str(e)[:100]}
     return out
 
@@ -113,7 +124,6 @@ def gold_technicals() -> dict:
     tr = pd.concat([h - l, (h - c.shift()).abs(), (l - c.shift()).abs()], axis=1).max(axis=1)
     atr14 = tr.ewm(alpha=1 / 14, adjust=False).mean()
 
-    # Pivot tính từ phiên đã đóng cửa (phiên cuối có thể còn dở dang)
     p = df.iloc[-2]
     pivot = (p["High"] + p["Low"] + p["Close"]) / 3
     rng = p["High"] - p["Low"]
@@ -138,8 +148,6 @@ def gold_technicals() -> dict:
 
 # --------------------------------- Tin tức ---------------------------------
 def fetch_news() -> list[dict]:
-    import time
-
     cutoff = time.time() - NEWS_MAX_AGE_H * 3600
     seen, items = set(), []
     for q in NEWS_QUERIES:
@@ -184,27 +192,30 @@ def analyze(markets: dict, tech: dict, news: list[dict]) -> dict:
     config = types.GenerateContentConfig(
         system_instruction=SYSTEM_PROMPT,
         temperature=0.3,
-        max_output_tokens=4000,  # chừa chỗ cho phần "suy nghĩ" của model
+        max_output_tokens=4000,
         response_mime_type="application/json",
     )
     last_err = None
     for model in MODELS:
-        try:
-            resp = client.models.generate_content(
-                model=model,
-                contents=json.dumps(payload, ensure_ascii=False),
-                config=config,
-            )
-            m = re.search(r"\{.*\}", resp.text or "", re.DOTALL)
-            if not m:
-                raise ValueError("Gemini không trả về JSON")
-            data = json.loads(m.group(0))
-            if data.get("bias") not in ("bullish", "bearish", "neutral"):
-                data["bias"] = "neutral"
-            return data
-        except Exception as e:
-            last_err = e
-            print(f"Model {model} lỗi: {e}")
+        for attempt in range(1, 4):  # Thử tối đa 3 lần mỗi model nếu máy chủ bận
+            try:
+                resp = client.models.generate_content(
+                    model=model,
+                    contents=json.dumps(payload, ensure_ascii=False),
+                    config=config,
+                )
+                m = re.search(r"\{.*\}", resp.text or "", re.DOTALL)
+                if not m:
+                    raise ValueError("Gemini không trả về JSON")
+                data = json.loads(m.group(0))
+                if data.get("bias") not in ("bullish", "bearish", "neutral"):
+                    data["bias"] = "neutral"
+                return data
+            except Exception as e:
+                last_err = e
+                print(f"Model {model} (lần {attempt}/3) lỗi: {e}")
+                if attempt < 3:
+                    time.sleep(15)
     raise last_err
 
 
@@ -240,7 +251,7 @@ def append_log(today: str, price: float, bias: str, confidence) -> None:
 
 # -------------------------------- Telegram --------------------------------
 def send_telegram(text: str) -> None:
-    for i in range(0, len(text), 4000):  # giới hạn 4096 ký tự/tin
+    for i in range(0, len(text), 4000):
         r = requests.post(
             f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
             json={"chat_id": TG_CHAT_ID, "text": text[i : i + 4000], "disable_web_page_preview": True},
